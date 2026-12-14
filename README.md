@@ -8,7 +8,7 @@ Required Base Addon: [https://github.com/mycoursehqazsedc00-boop/AdvancedTradeSk
 ## Client Mods Used
 | Mod | Purpose in this addon | Required? |
 |---|---|---|
-| ClassicAPI | `GetSpellInfo(name)` DBC cast-time lookup, `hooksecurefunc` | Optional |
+| ClassicAPI | `GetSpellInfo(spellID/name)` DBC cast times, `GetTradeSkillListLink`/`GetCraftListLink` profession links, `IsTradeSkillLinked`/`IsCraftLinked` guard, `GetTradeSkillRecipeLink`, `GetTradeSkillDescription`, `hooksecurefunc` | Optional |
 | Nampower | `GetCastInfo()` exact live cast-progress readout & ping-free cast-time learning (`castDurationMs`) | Optional |
 | UnitXP SP3 | `UnitXP("notify", "taskbarIcon")` OS taskbar flash on queue completion | Optional |
 
@@ -25,7 +25,7 @@ Required Base Addon: [https://github.com/mycoursehqazsedc00-boop/AdvancedTradeSk
 - **Synergy Callback Bus:** Subscribes to `ATSW_RegisterCallback` (`PROFESSION_CHANGED`, `QUEUE_UPDATED`, `SELECTION_CHANGED`, `QUEUE_STARTED`, `QUEUE_PAUSED`, `CAST_START`, `CAST_STOP`, `QUEUE_FINISHED`, `QUEUE_INTERRUPTED`, `REAGENTS_UPDATED`) when paired with patched ATSW, with automatic `ATSWQT_Hook` fallback for upstream ATSW.
 - **Fixed Vanilla Lua 5.0 compatibility:** Replaced `...` in `ATSWQT_Hook` with `arg`/`unpack(arg)` (preserving return values), replaced `string.match` with `string.find`, and updated `OnUpdate`/`OnClick` handlers in `SendReagents.lua` and `BoughtReagents.lua` to use `this`/`arg1` so the addon runs cleanly without ClassicAPI.
 - **Fixed bugs:** Fixed `ATSWQT_NotifyQueueFinished` never firing on normal queue completion, filtered `atsw_qt_seenprofessions` to the current character's spellbook so alt/unlearned professions never appear, fixed `CheckButton` highlight desync on click, prevented false green profit when reagent costs are incomplete, forced AH market price (ignoring vendor buy price) for crafted outputs, and added `[name]` fallback in `SendReagents.lua` for uncached reagents.
-- **Improved performance & QoL:** Idle-gated `ATSWQT_QueueBar_OnUpdate` (0 CPU when not crafting), learned exact ping-free cast times from Nampower `GetCastInfo().castDurationMs`, synced Bought checkboxes to `ATSWShoppingListFrame` (AH) and Shift-Click `Send Mats`, added Queue Cost/Profit hover tooltip, `/atswqt ahcut` 5% AH fee toggle, and `SKILL_LINES_CHANGED` auto-refresh.
+- **Improved performance & QoL:** Idle-gated `ATSWQT_QueueBar_OnUpdate` (0 CPU when not crafting), learned exact ping-free cast times from Nampower `GetCastInfo().castDurationMs`, synced Bought checkboxes to `ATSWShoppingListFrame` (AH) and Shift-Click `Send Mats`, added Queue Cost/Profit hover tooltip, `/atswqt ahcut` 5% AH fee toggle, `SKILL_LINES_CHANGED` auto-refresh, and ClassicAPI `TradeSkillUI` integrations (**Link** profession button via `GetTradeSkillListLink`/`GetCraftListLink`, `IsTradeSkillLinked`/`IsCraftLinked` guard, `GetTradeSkillRecipeLink` spellID cast-time lookup, and `GetTradeSkillDescription`).
 
 ## Usage
 - `/atswqt` — Refresh profession bar, queue bar, and Aux status.

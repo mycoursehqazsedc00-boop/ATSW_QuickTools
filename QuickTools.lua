@@ -164,12 +164,74 @@ end
 -- Profession quick-switch bar
 -- ------------------------------------------------------------------
 local ATSWQT_profButtons = {}
+local ATSWQT_recipeSpellIDs = {}
+
+local function ATSWQT_IsLinkedProfession()
+	if not ATSWQT_Mods.capi then return false, nil end
+	if atsw_oldmode then
+		if type(IsCraftLinked) == "function" then
+			local linked, owner = IsCraftLinked()
+			return (linked ~= nil), owner
+		end
+	else
+		if type(IsTradeSkillLinked) == "function" then
+			local linked, owner = IsTradeSkillLinked()
+			return (linked ~= nil), owner
+		end
+	end
+	return false, nil
+end
+
+local function ATSWQT_CacheRecipeSpellID(id)
+	if not (ATSWQT_Mods.capi and id and id > 0) then return end
+	if type(ATSW_GetTradeSkillInfo) ~= "function" then return end
+	local skillName = ATSW_GetTradeSkillInfo(id)
+	if not skillName or skillName == "" or ATSWQT_recipeSpellIDs[skillName] then return end
+	if atsw_oldmode and type(GetCraftSpellID) == "function" then
+		local ok, sid = pcall(GetCraftSpellID, id)
+		if ok and sid and sid > 0 then
+			ATSWQT_recipeSpellIDs[skillName] = sid
+			return
+		end
+	end
+	local link
+	if atsw_oldmode then
+		if type(GetCraftItemLink) == "function" then link = GetCraftItemLink(id) end
+	else
+		if type(GetTradeSkillRecipeLink) == "function" then link = GetTradeSkillRecipeLink(id) end
+	end
+	if link then
+		local _, _, sid = string.find(link, "|Henchant:(%d+)")
+		if sid then
+			ATSWQT_recipeSpellIDs[skillName] = tonumber(sid)
+		end
+	end
+end
+
+local function ATSWQT_UpdateRecipeDescription(id)
+	if not (ATSWQT_Mods.capi and (not atsw_oldmode) and id and id > 0) then return end
+	if type(GetTradeSkillDescription) ~= "function" or not ATSWCraftDescription then return end
+	local desc = GetTradeSkillDescription(id)
+	if desc and desc ~= "" then
+		ATSWCraftDescription:SetText(desc)
+		ATSWCraftDescription:Show()
+	end
+end
 
 local function ATSWQT_LayoutProfessionBar()
 	if not ATSWQT_ProfessionBar then return end
 	local count = table.getn(ATSWQT_known)
 	local buttonSize, spacing = 30, 4
-	local width = math.max(count * (buttonSize + spacing) + spacing, 40)
+	local linkWidth = 0
+	if ATSWQT_LinkProfessionButton then
+		if ATSWQT_IsLinkedProfession() then
+			ATSWQT_LinkProfessionButton:Hide()
+		else
+			ATSWQT_LinkProfessionButton:Show()
+			linkWidth = 48
+		end
+	end
+	local width = math.max(count * (buttonSize + spacing) + spacing + linkWidth, 40)
 	ATSWQT_ProfessionBar:SetWidth(width)
 
 	for i = 1, math.max(count, table.getn(ATSWQT_profButtons)) do
@@ -190,7 +252,12 @@ local function ATSWQT_LayoutProfessionBar()
 		end
 	end
 
-	if count == 0 then
+	if ATSWQT_LinkProfessionButton and ATSWQT_LinkProfessionButton:IsShown() then
+		ATSWQT_LinkProfessionButton:ClearAllPoints()
+		ATSWQT_LinkProfessionButton:SetPoint("RIGHT", ATSWQT_ProfessionBar, "RIGHT", -spacing, 0)
+	end
+
+	if count == 0 and linkWidth == 0 then
 		ATSWQT_ProfessionBar:Hide()
 	else
 		ATSWQT_ProfessionBar:Show()
@@ -198,7 +265,7 @@ local function ATSWQT_LayoutProfessionBar()
 end
 
 function ATSWQT_RefreshProfessionBar()
-	if atsw_selectedskill and atsw_selectedskill ~= "" then
+	if atsw_selectedskill and atsw_selectedskill ~= "" and not ATSWQT_IsLinkedProfession() then
 		atsw_qt_seenprofessions[atsw_selectedskill] = true
 	end
 	ATSWQT_ScanKnownProfessions()
@@ -207,10 +274,11 @@ function ATSWQT_RefreshProfessionBar()
 end
 
 function ATSWQT_UpdateProfessionHighlight()
+	local isLinked = ATSWQT_IsLinkedProfession()
 	for i = 1, table.getn(ATSWQT_profButtons) do
 		local btn = ATSWQT_profButtons[i]
 		if btn and btn:IsShown() then
-			btn:SetChecked(btn.professionName == atsw_selectedskill)
+			btn:SetChecked((not isLinked) and (btn.professionName == atsw_selectedskill))
 		end
 	end
 end
@@ -261,7 +329,8 @@ local function ATSWQT_GetCastSeconds(recipeName)
 	if cached then return cached end
 
 	if type(GetSpellInfo) == "function" then
-		local ok, _, _, _, _, _, _, castTime = pcall(GetSpellInfo, recipeName)
+		local query = ATSWQT_recipeSpellIDs[recipeName] or recipeName
+		local ok, _, _, _, _, _, _, castTime = pcall(GetSpellInfo, query)
 		-- castTime==0 is a real answer (a genuinely instant-cast recipe),
 		-- so only fall through to the guess when the lookup itself failed
 		-- (nil - spell not found / GetSpellInfo errored).
@@ -445,6 +514,8 @@ function ATSWQT_InstallHooks()
 
 		ATSW_RegisterCallback("SELECTION_CHANGED", function(id, wasClicked)
 			ATSWQT_UpdateProfessionHighlight()
+			ATSWQT_CacheRecipeSpellID(id)
+			ATSWQT_UpdateRecipeDescription(id)
 			if type(ATSWQT_RefreshReagentPrices) == "function" then
 				ATSWQT_RefreshReagentPrices(id)
 			end
@@ -510,6 +581,8 @@ function ATSWQT_InstallHooks()
 
 	ATSWQT_Hook("ATSWFrame_SetSelection", function(id, wasClicked)
 		ATSWQT_UpdateProfessionHighlight()
+		ATSWQT_CacheRecipeSpellID(id)
+		ATSWQT_UpdateRecipeDescription(id)
 		if type(ATSWQT_RefreshReagentPrices) == "function" then
 			ATSWQT_RefreshReagentPrices(id)
 		end
@@ -573,6 +646,39 @@ function ATSWQT_CreateBars()
 		ATSWQT_ProfessionBar = CreateFrame("Frame", "ATSWQT_ProfessionBar", ATSWFrame, "ATSWQT_ProfessionBarTemplate")
 		ATSWQT_ProfessionBar:SetPoint("BOTTOMLEFT", ATSWFrame, "TOPLEFT", 10, 2)
 		ATSWQT_ProfessionBar:Show()
+	end
+
+	if not ATSWQT_LinkProfessionButton and ATSWQT_Mods.capi
+			and (type(GetTradeSkillListLink) == "function" or type(GetCraftListLink) == "function") then
+		local lbtn = CreateFrame("Button", "ATSWQT_LinkProfessionButton", ATSWQT_ProfessionBar, "UIPanelButtonTemplate")
+		lbtn:SetWidth(44)
+		lbtn:SetHeight(22)
+		getglobal(lbtn:GetName().."Text"):SetText("Link")
+		lbtn:SetScript("OnClick", function()
+			local link
+			if atsw_oldmode then
+				if type(GetCraftListLink) == "function" then link = GetCraftListLink() end
+			else
+				if type(GetTradeSkillListLink) == "function" then link = GetTradeSkillListLink() end
+			end
+			if link then
+				if ChatFrameEditBox and ChatFrameEditBox:IsVisible() then
+					ChatFrameEditBox:Insert(link)
+				elseif type(ChatFrame_OpenChat) == "function" then
+					ChatFrame_OpenChat(link)
+				end
+			end
+		end)
+		lbtn:SetScript("OnEnter", function()
+			GameTooltip:SetOwner(this, "ANCHOR_TOP")
+			GameTooltip:SetText("Link Profession")
+			GameTooltip:AddLine("Paste your profession link into chat.", 1, 1, 1)
+			GameTooltip:Show()
+		end)
+		lbtn:SetScript("OnLeave", function()
+			GameTooltip:Hide()
+		end)
+		ATSWQT_LinkProfessionButton = lbtn
 	end
 
 	if not ATSWQT_QueueBarBar then
@@ -731,8 +837,19 @@ SlashCmdList["ATSWQT"] = function(msg)
 	elseif cmd == "status" then
 		local learned = 0
 		for _ in pairs(atsw_qt_recipetime) do learned = learned + 1 end
+		local capiVer = ATSWQT_Mods.capi and ("true ("..tostring(CLASSIC_API_VERSION)..")") or "false"
+		local npVer = "false"
+		if ATSWQT_Mods.np then
+			local ok, maj, min, pat = pcall(GetNampowerVersion)
+			npVer = (ok and maj) and ("true (v"..maj.."."..min.."."..pat..")") or "true"
+		end
+		local xpVer = "false"
+		if ATSWQT_Mods.xp3 then
+			local ok, tag = pcall(UnitXP, "version", "tag")
+			xpVer = (ok and tag and tag ~= "") and ("true ("..tag..")") or "true"
+		end
 		DEFAULT_CHAT_FRAME:AddMessage("|cff33ff99ATSW Quick Tools v"..ATSWQT_GetVersion().."|r")
-		DEFAULT_CHAT_FRAME:AddMessage("  Mods: ClassicAPI="..tostring(ATSWQT_Mods.capi)..", Nampower="..tostring(ATSWQT_Mods.np)..", UnitXP="..tostring(ATSWQT_Mods.xp3))
+		DEFAULT_CHAT_FRAME:AddMessage("  Mods: ClassicAPI="..capiVer..", Nampower="..npVer..", UnitXP="..xpVer)
 		DEFAULT_CHAT_FRAME:AddMessage("  Bridge="..(ATSWQT_usingCallbacks and "CallbackBus" or "Hooks")..", Professions="..table.getn(ATSWQT_known)..", LearnedRecipes="..learned..", Notify="..tostring(atsw_qt_notify ~= false)..", AHCut5%="..tostring(atsw_qt_ahcut == true))
 		if type(ATSWQT_AuxStatus) == "function" then
 			DEFAULT_CHAT_FRAME:AddMessage("  "..ATSWQT_AuxStatus())
